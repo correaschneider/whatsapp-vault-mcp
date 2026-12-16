@@ -27,7 +27,7 @@ export function renderDayNote(chat: Chat, day: string, messages: ChatMessage[], 
 }
 
 function renderMessage(message: ChatMessage, timeZone: string): string {
-  const who = message.fromMe ? `${message.sender.name} (eu)` : message.sender.name;
+  const who = message.fromMe ? 'Eu' : message.sender.name;
   const edited = message.editedAt && !message.deleted ? ' *(editada)*' : '';
   const lines = [`**${timeOf(message.sentAt, timeZone)} · ${escapeInline(who)}**${edited}`];
   if (message.quoted) {

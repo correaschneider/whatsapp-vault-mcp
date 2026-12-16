@@ -36,6 +36,8 @@ export interface ConnectionState {
 export interface ConnectionHandlers {
   onMessages(batch: InboundBatch): Promise<unknown>;
   onChats(chats: Chat[]): Promise<unknown>;
+  /** Nomes de pessoas aprendidos (agenda, perfil). */
+  onContacts(entries: Array<{ jid: string; name: string }>): Promise<unknown>;
 }
 
 export interface ConnectionOptions {
@@ -208,6 +210,7 @@ export class BaileysConnection implements MessagingGateway {
     const messages: ChatMessage[] = [];
     const changes: MessageChange[] = [];
     const chats = new Map<string, Chat>();
+    const learned: Array<{ jid: string; name: string }> = [];
     for (const m of raw) {
       if (m.key.remoteJidAlt && m.key.remoteJid && isLidUser(m.key.remoteJid)) this.rememberLid(m.key.remoteJid, m.key.remoteJidAlt);
       if (m.key.participantAlt && m.key.participant && isLidUser(m.key.participant)) this.rememberLid(m.key.participant, m.key.participantAlt);
@@ -225,10 +228,15 @@ export class BaileysConnection implements MessagingGateway {
       }
       const message = mapped.message;
       messages.push(message);
-      if (!message.fromMe && message.sender.name && !isJidGroup(message.sender.id)) this.names.set(message.sender.id, message.sender.name);
+      const pushName = m.pushName?.trim();
+      if (!message.fromMe && pushName && !this.names.has(message.sender.id)) {
+        this.names.set(message.sender.id, pushName);
+        learned.push({ jid: message.sender.id, name: pushName });
+      }
       const chatName = isJidGroup(message.chatId) ? undefined : message.fromMe ? undefined : message.sender.name;
       chats.set(message.chatId, this.toChat(message.chatId, chatName, message.sentAt));
     }
+    if (learned.length > 0) await this.handlers.onContacts(learned);
     if (chats.size > 0) await this.handlers.onChats([...chats.values()]);
     if (messages.length > 0 || changes.length > 0) await this.handlers.onMessages({ messages, changes, fromHistory });
   }
@@ -253,12 +261,20 @@ export class BaileysConnection implements MessagingGateway {
   }
 
   private rememberContacts(contacts: Array<Partial<Contact>>): void {
+    const learned: Array<{ jid: string; name: string }> = [];
     for (const c of contacts) {
       if (c.lid && c.phoneNumber) this.rememberLid(c.lid, c.phoneNumber);
+      // Nome salvo na agenda vale mais que o nome de perfil.
       const name = c.name ?? c.notify ?? c.verifiedName;
       if (!name) continue;
-      for (const jid of [c.id, c.lid, c.phoneNumber]) if (jid) this.names.set(jidNormalizedUser(jid), name);
+      for (const jid of [c.id, c.lid, c.phoneNumber]) {
+        if (!jid) continue;
+        const normalized = jidNormalizedUser(jid);
+        this.names.set(normalized, name);
+        if (isPnUser(normalized)) learned.push({ jid: normalized, name });
+      }
     }
+    if (learned.length > 0) this.enqueue(() => this.handlers.onContacts(learned));
   }
 
   /** Eventos processados um de cada vez: evita duas reescritas da mesma nota ao mesmo tempo. */

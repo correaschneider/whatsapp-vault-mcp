@@ -131,7 +131,7 @@ function formatChat(chat: ChatView): string {
 function formatMessage(m: ChatMessage, timeZone: string): string {
   const when = `${dayOf(m.sentAt, timeZone)} ${timeOf(m.sentAt, timeZone)}`;
   const reply = m.quoted ? ` (↪ ${m.quoted.senderName ?? 'mensagem'}: «${m.quoted.excerpt}»)` : '';
-  const who = m.fromMe ? `${m.sender.name} (eu)` : m.sender.name;
+  const who = m.fromMe ? 'Eu' : m.sender.name;
   return `[${m.id}] ${when} ${who}${reply}: ${describeContent(m)}${m.editedAt ? ' (editada)' : ''}`;
 }
 

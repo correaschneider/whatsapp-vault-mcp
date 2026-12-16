@@ -1,6 +1,6 @@
 import { dayOf } from '../domain/day.js';
 import { applyChange, type ChatMessage } from '../domain/message.js';
-import type { ChatDirectory, Clock, ConversationArchive, InboundBatch, MessageRepository } from '../domain/ports.js';
+import type { ChatDirectory, Clock, ContactBook, ConversationArchive, InboundBatch, MessageRepository } from '../domain/ports.js';
 import type { WatchlistService } from './watchlist-service.js';
 import type { RecentBuffer } from './recent-buffer.js';
 import { chatKindOf } from '../domain/chat.js';
@@ -14,6 +14,7 @@ export class ArchiveService {
   constructor(
     private readonly messages: MessageRepository,
     private readonly directory: ChatDirectory,
+    private readonly contacts: ContactBook,
     private readonly archive: ConversationArchive,
     private readonly watchlist: WatchlistService,
     private readonly buffer: RecentBuffer,
@@ -65,6 +66,17 @@ export class ArchiveService {
     return this.handle({ messages, changes: [], fromHistory: true });
   }
 
+  /** Reescreve todas as notas das conversas lidas (ex.: depois de aprender nomes de contatos). */
+  async rebuild(chatIds?: string[]): Promise<void> {
+    const ids = chatIds ?? (await this.watchlist.current()).toArray();
+    const touched = new Map<string, Set<string>>();
+    for (const chatId of ids) {
+      const days = new Set((await this.messages.listByChat(chatId)).map((m) => dayOf(m.sentAt, this.timeZone)));
+      if (days.size > 0) touched.set(chatId, days);
+    }
+    await this.rewrite(touched);
+  }
+
   private async rewrite(touched: Map<string, Set<string>>): Promise<void> {
     for (const [chatId, days] of touched) {
       const chat = (await this.directory.get(chatId)) ?? { id: chatId, kind: chatKindOf(chatId), name: chatId.split('@')[0] ?? chatId };
@@ -72,9 +84,25 @@ export class ArchiveService {
         const [since, until] = this.dayBounds(day);
         const messages = await this.messages.listByChat(chatId, { since, until });
         const sameDay = messages.filter((m) => dayOf(m.sentAt, this.timeZone) === day);
-        await this.archive.writeDay(chat, day, sameDay);
+        await this.archive.writeDay(chat, day, await this.withCurrentNames(sameDay));
       }
     }
+  }
+
+  /** Usa o nome mais recente conhecido de cada pessoa (mensagens antigas chegam sem nome de perfil). */
+  private async withCurrentNames(messages: ChatMessage[]): Promise<ChatMessage[]> {
+    return Promise.all(
+      messages.map(async (m) => {
+        const name = m.fromMe ? undefined : await this.contacts.nameOf(m.sender.id);
+        const quotedName = m.quoted?.senderId && !m.quoted.senderName ? await this.contacts.nameOf(m.quoted.senderId) : undefined;
+        if (!name && !quotedName) return m;
+        return {
+          ...m,
+          sender: name ? { ...m.sender, name } : m.sender,
+          ...(m.quoted && quotedName && { quoted: { ...m.quoted, senderName: quotedName } }),
+        };
+      }),
+    );
   }
 
   /** Janela larga (±1 dia) que com certeza contém o dia no fuso configurado; o filtro fino vem depois. */

@@ -16,6 +16,13 @@ export interface ChatDirectory {
   list(): Promise<Chat[]>;
 }
 
+/** Nomes conhecidos das pessoas (agenda do celular ou nome de perfil), por JID. */
+export interface ContactBook {
+  nameOf(jid: string): Promise<string | undefined>;
+  /** Devolve os JIDs cujo nome mudou. */
+  remember(entries: Array<{ jid: string; name: string }>): Promise<string[]>;
+}
+
 export interface WatchlistRepository {
   load(): Promise<Watchlist>;
   save(watchlist: Watchlist): Promise<void>;

@@ -7,7 +7,7 @@ import { WatchlistService } from '../src/application/watchlist-service.js';
 import { DomainError } from '../src/domain/errors.js';
 import type { MessagingGateway, OutgoingMessage } from '../src/domain/ports.js';
 import { SendPolicy } from '../src/domain/send-policy.js';
-import { MemoryDirectory, MemoryMessages, MemoryWatchlistRepo, RecordingArchive, message } from './fakes.js';
+import { MemoryContacts, MemoryDirectory, MemoryMessages, MemoryWatchlistRepo, RecordingArchive, message } from './fakes.js';
 
 const NOW = Date.parse('2026-12-16T12:00:00Z');
 
@@ -15,12 +15,13 @@ function setup(watched: string[] = ['grupo@g.us']) {
   const messages = new MemoryMessages();
   const directory = new MemoryDirectory();
   const archive = new RecordingArchive();
+  const contacts = new MemoryContacts();
   const watchlist = new WatchlistService(new MemoryWatchlistRepo(watched));
   const clock = { now: () => NOW };
-  const service = new ArchiveService(messages, directory, archive, watchlist, new RecentBuffer(7 * 86_400_000, 100), clock, 'UTC');
+  const service = new ArchiveService(messages, directory, contacts, archive, watchlist, new RecentBuffer(7 * 86_400_000, 100), clock, 'UTC');
   watchlist.onAdded((id) => service.backfill(id));
   const catalog = new ChatCatalog(directory, watchlist);
-  return { messages, directory, archive, watchlist, service, catalog, clock };
+  return { contacts, messages, directory, archive, watchlist, service, catalog, clock };
 }
 
 describe('ArchiveService', () => {
@@ -54,6 +55,24 @@ describe('ArchiveService', () => {
     expect(messages.items.size).toBe(0);
     await watchlist.setWatched('grupo@g.us', true);
     expect(await messages.find('grupo@g.us', 'H1')).toBeDefined();
+  });
+});
+
+describe('ArchiveService nomes', () => {
+  it('a nota usa o nome conhecido mais recente, também na citação, e rebuild reescreve', async () => {
+    const { service, archive, contacts } = setup();
+    const bia = '5551911111111@s.whatsapp.net';
+    await service.handle({
+      fromHistory: true,
+      changes: [],
+      messages: [message({ id: 'Q', sender: { id: bia, name: '+5551911111111' }, quoted: { messageId: 'P', senderId: bia, excerpt: 'x' } })],
+    });
+    expect(archive.days.get('grupo@g.us/2026-12-16')?.[0]?.sender.name).toBe('+5551911111111');
+    await contacts.remember([{ jid: bia, name: 'Bia' }]);
+    await service.rebuild();
+    const [m] = archive.days.get('grupo@g.us/2026-12-16') ?? [];
+    expect(m?.sender.name).toBe('Bia');
+    expect(m?.quoted?.senderName).toBe('Bia');
   });
 });
 

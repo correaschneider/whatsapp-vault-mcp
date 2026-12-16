@@ -21,6 +21,11 @@ export interface MappingContext {
 
 export type MappedMessage = { type: 'message'; message: ChatMessage } | { type: 'change'; change: MessageChange };
 
+const KIND_LABEL_PT: Record<MessageKind, string> = {
+  text: 'texto', image: 'imagem', video: 'vídeo', audio: 'áudio', document: 'documento', sticker: 'figurinha',
+  location: 'localização', contact: 'contato', poll: 'enquete', other: 'mensagem',
+};
+
 const IGNORED_CHATS = ['status@broadcast'];
 const IGNORED_TYPES = new Set<string>(['reactionMessage', 'senderKeyDistributionMessage', 'messageContextInfo', 'pollUpdateMessage', 'keepInChatMessage', 'pinInChatMessage']);
 
@@ -127,7 +132,7 @@ function extract(content: proto.IMessage, type: keyof proto.IMessage): Extracted
       return { kind: 'poll', text: [poll?.name, options].filter(Boolean).join('\n') };
     }
     default:
-      return { kind: 'other', text: '' };
+      return { kind: 'other', text: `(${String(type)})` };
   }
 }
 
@@ -138,7 +143,7 @@ function quotedOf(content: proto.IMessage, type: keyof proto.IMessage, ctx: Mapp
   const quotedContent = normalizeMessageContent(info.quotedMessage);
   const quotedType = getContentType(quotedContent);
   const quotedText = quotedContent && quotedType ? extract(quotedContent, quotedType) : undefined;
-  const label = quotedText && quotedText.kind !== 'text' ? `[${quotedText.kind}] ` : '';
+  const label = quotedText && quotedText.kind !== 'text' ? `[${KIND_LABEL_PT[quotedText.kind]}] ` : '';
   const participant = info.participant ? jidNormalizedUser(isLidUser(info.participant) ? (ctx.phoneJidOf(info.participant) ?? info.participant) : info.participant) : undefined;
   const senderName = participant ? (participant === ctx.self.id ? ctx.self.name : ctx.nameOf(participant)) : undefined;
   return {

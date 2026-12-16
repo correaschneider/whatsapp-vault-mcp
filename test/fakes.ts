@@ -1,6 +1,6 @@
 import type { Chat } from '../src/domain/chat.js';
 import type { ChatMessage } from '../src/domain/message.js';
-import type { ChatDirectory, ConversationArchive, MessageRepository, WatchlistRepository } from '../src/domain/ports.js';
+import type { ChatDirectory, ContactBook, ConversationArchive, MessageRepository, WatchlistRepository } from '../src/domain/ports.js';
 import { Watchlist } from '../src/domain/watchlist.js';
 
 export class MemoryMessages implements MessageRepository {
@@ -26,6 +26,15 @@ export class MemoryWatchlistRepo implements WatchlistRepository {
   constructor(public saved: string[] = []) {}
   async load() { return new Watchlist(this.saved); }
   async save(w: Watchlist) { this.saved = w.toArray(); }
+}
+
+export class MemoryContacts implements ContactBook {
+  readonly names = new Map<string, string>();
+  async nameOf(jid: string) { return this.names.get(jid); }
+  async remember(entries: Array<{ jid: string; name: string }>) {
+    for (const e of entries) this.names.set(e.jid, e.name);
+    return entries.map((e) => e.jid);
+  }
 }
 
 export class RecordingArchive implements ConversationArchive {

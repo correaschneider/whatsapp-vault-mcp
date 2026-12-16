@@ -53,6 +53,7 @@ describe('mapMessage', () => {
     const revoke = { key: { remoteJid: 'time@g.us', id: 'R' }, message: { protocolMessage: { type: Type.REVOKE, key: { id: 'M1' } } } } as WAMessage;
     expect(mapMessage(revoke, ctx)).toMatchObject({ type: 'change', change: { type: 'delete' } });
     expect(mapMessage({ key: { remoteJid: 'time@g.us', id: 'X' }, message: { reactionMessage: { text: '👍' } } } as WAMessage, ctx)).toBeNull();
+    expect(mapMessage({ key: { remoteJid: 'time@g.us', id: 'U' }, message: { eventMessage: { name: 'x' } } } as WAMessage, ctx)).toMatchObject({ message: { kind: 'other', text: '(eventMessage)' } });
     expect(mapMessage({ key: { remoteJid: 'status@broadcast', id: 'S' }, message: { conversation: 'x' } } as WAMessage, ctx)).toBeNull();
   });
 });
