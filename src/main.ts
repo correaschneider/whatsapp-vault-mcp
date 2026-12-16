@@ -14,6 +14,7 @@ import { JsonContactBook } from './infrastructure/store/json-contact-book.js';
 import { JsonChatDirectory } from './infrastructure/store/json-chat-directory.js';
 import { JsonlMessageRepository } from './infrastructure/store/jsonl-message-repository.js';
 import { JsonWatchlistRepository } from './infrastructure/store/json-watchlist-repository.js';
+import { ObsidianPeopleIndex } from './infrastructure/vault/people-index.js';
 import { ObsidianArchive } from './infrastructure/vault/obsidian-archive.js';
 import { BaileysConnection } from './infrastructure/whatsapp/baileys-connection.js';
 
@@ -33,7 +34,7 @@ async function main(): Promise<void> {
     messages,
     directory,
     contacts,
-    new ObsidianArchive(config.vaultDir, config.timeZone),
+    new ObsidianArchive(config.vaultDir, config.timeZone, config.peopleDir ? new ObsidianPeopleIndex(config.peopleDir) : undefined),
     watchlist,
     new RecentBuffer(historyMs, 500),
     clock,

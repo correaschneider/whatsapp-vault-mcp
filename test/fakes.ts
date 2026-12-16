@@ -1,5 +1,6 @@
 import type { Chat } from '../src/domain/chat.js';
 import type { ChatMessage } from '../src/domain/message.js';
+import type { ChatOverview } from '../src/domain/overview.js';
 import type { ChatDirectory, ContactBook, ConversationArchive, MessageRepository, WatchlistRepository } from '../src/domain/ports.js';
 import { Watchlist } from '../src/domain/watchlist.js';
 
@@ -39,7 +40,9 @@ export class MemoryContacts implements ContactBook {
 
 export class RecordingArchive implements ConversationArchive {
   readonly days = new Map<string, ChatMessage[]>();
+  readonly overviews = new Map<string, ChatOverview>();
   async writeDay(chat: Chat, day: string, messages: ChatMessage[]) { this.days.set(`${chat.id}/${day}`, messages); }
+  async writeOverview(chat: Chat, overview: ChatOverview) { this.overviews.set(chat.id, overview); }
 }
 
 export function message(overrides: Partial<ChatMessage> = {}): ChatMessage {

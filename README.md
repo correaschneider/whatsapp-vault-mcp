@@ -29,9 +29,19 @@ edição ou "apagar para todos", o dia inteiro é reescrito em ordem. Cada mensa
 bloco com id (`^m-<id>`), citável de outras notas.
 
 ```
+<vault>/Grupos/<nome do grupo>/<nome do grupo>.md   ← resumo: participantes e dias
 <vault>/Grupos/<nome do grupo>/2026-12-16.md
 <vault>/Pessoas/<nome da pessoa>/2026-12-16.md
 ```
+
+### Ligação com as notas de pessoas
+
+Com `PEOPLE_HOST_DIR` apontando para a pasta de pessoas do vault, quem escreve vira
+`[[Nome da nota]]` nas notas do dia e no resumo da conversa (e no frontmatter, em
+`pessoa`/`pessoas`/`participantes`). Assim a nota de cada pessoa mostra nos backlinks os
+grupos e conversas de que ela participa. O casamento é pelo número de telefone anotado
+na nota (linha com "telefone", "WhatsApp", "celular"…; celular brasileiro casa com ou sem
+o nono dígito) ou, na falta dele, pelo nome completo do arquivo ou de um `alias`.
 
 ## Arquitetura (DDD / portas e adaptadores)
 

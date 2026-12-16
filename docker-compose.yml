@@ -8,9 +8,12 @@ services:
     volumes:
       - ./data:/app/data                 # sessão do WhatsApp, mensagens e seleção (nunca versionar)
       - ${VAULT_HOST_DIR:?defina VAULT_HOST_DIR no .env}:/vault
+      # Opcional: notas de pessoas do vault (só leitura) para ligar quem fala a essas notas.
+      - ${PEOPLE_HOST_DIR:-./data/sem-pessoas}:/people:ro
     # Rede do host, ouvindo só em 127.0.0.1 (HTTP_HOST): não cria rede Docker nova
     # e a página/MCP ficam acessíveis apenas na própria máquina.
     network_mode: host
     environment:
       HTTP_HOST: 127.0.0.1
+      PEOPLE_DIR: /people
     restart: unless-stopped

@@ -3,6 +3,8 @@ import path from 'node:path';
 export interface AppConfig {
   readonly dataDir: string;
   readonly vaultDir: string;
+  /** Pasta de notas de pessoas do vault (opcional), para ligar quem fala às notas dessas pessoas. */
+  readonly peopleDir?: string;
   readonly timeZone: string;
   readonly httpHost: string;
   readonly httpPort: number;
@@ -34,6 +36,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return {
     dataDir: path.resolve(env.DATA_DIR ?? 'data'),
     vaultDir: path.resolve(required('VAULT_DIR')),
+    ...(env.PEOPLE_DIR?.trim() && { peopleDir: path.resolve(env.PEOPLE_DIR.trim()) }),
     timeZone: env.TZ?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone,
     httpHost: env.HTTP_HOST?.trim() || '0.0.0.0',
     httpPort,

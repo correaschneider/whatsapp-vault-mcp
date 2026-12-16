@@ -31,3 +31,14 @@ export function mergeChat(current: Chat | undefined, incoming: Chat): Chat {
 function isPlaceholderName(chat: Chat): boolean {
   return !chat.name || chat.name === chat.id.split('@')[0];
 }
+
+/**
+ * Forma canônica de um número para comparação. Celular brasileiro chega do WhatsApp
+ * às vezes sem o nono dígito (55 + DDD + 8 dígitos) e às vezes com ele: os dois viram
+ * a forma sem o 9, para casar com o número anotado em qualquer formato.
+ */
+export function canonicalPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length === 13 && digits.startsWith('55') && digits[4] === '9') return digits.slice(0, 4) + digits.slice(5);
+  return digits;
+}

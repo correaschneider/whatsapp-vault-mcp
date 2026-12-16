@@ -6,7 +6,10 @@ import { describeContent, excerpt, type ChatMessage } from '../../domain/message
  * Nota de um dia de conversa, em Markdown do Obsidian. Cada mensagem é um bloco com
  * id próprio (`^id`), para ser citada de outras notas com `[[nota#^id]]`.
  */
-export function renderDayNote(chat: Chat, day: string, messages: ChatMessage[], timeZone: string): string {
+/** Nome da nota da pessoa no vault, por JID de quem enviou (quando existe). */
+export type PeopleLinks = ReadonlyMap<string, string>;
+
+export function renderDayNote(chat: Chat, day: string, messages: ChatMessage[], timeZone: string, links: PeopleLinks = new Map()): string {
   const [year, month, date] = day.split('-');
   const header = [
     '---',
@@ -15,6 +18,7 @@ export function renderDayNote(chat: Chat, day: string, messages: ChatMessage[], 
     `tipo: ${chat.kind === 'group' ? 'grupo' : 'pessoa'}`,
     `data: ${day}`,
     `mensagens: ${messages.length}`,
+    ...peopleFrontmatter(chat, messages, links),
     'tags: [whatsapp]',
     '---',
     '',
@@ -23,15 +27,33 @@ export function renderDayNote(chat: Chat, day: string, messages: ChatMessage[], 
     `# ${chat.name} · ${date}/${month}/${year}`,
     '',
   ];
-  return [...header, ...messages.map((m) => renderMessage(m, timeZone))].join('\n');
+  return [...header, ...messages.map((m) => renderMessage(m, timeZone, links))].join('\n');
 }
 
-function renderMessage(message: ChatMessage, timeZone: string): string {
-  const who = message.fromMe ? 'Eu' : message.sender.name;
+/** `pessoa` (conversa individual) e `pessoas` (quem falou no dia), como links para as notas de pessoas. */
+function peopleFrontmatter(chat: Chat, messages: ChatMessage[], links: PeopleLinks): string[] {
+  const lines: string[] = [];
+  const own = links.get(chat.id);
+  if (chat.kind === 'person' && own) lines.push(`pessoa: ${yamlString(`[[${own}]]`)}`);
+  const notes = [...new Set(messages.filter((m) => !m.fromMe).map((m) => links.get(m.sender.id)).filter((n): n is string => Boolean(n)))];
+  if (notes.length > 0) lines.push('pessoas:', ...notes.map((n) => `  - ${yamlString(`[[${n}]]`)}`));
+  return lines;
+}
+
+/** `[[Nota|Nome]]` quando a pessoa tem nota no vault; senão o nome, escapado. */
+export function personLabel(name: string, note: string | undefined): string {
+  if (!note) return escapeInline(name);
+  const display = excerpt(name, 200).replace(/[[\]|]/g, '');
+  return display && display !== note ? `[[${note}|${display}]]` : `[[${note}]]`;
+}
+
+function renderMessage(message: ChatMessage, timeZone: string, links: PeopleLinks): string {
+  const who = message.fromMe ? 'Eu' : personLabel(message.sender.name, links.get(message.sender.id));
   const edited = message.editedAt && !message.deleted ? ' *(editada)*' : '';
-  const lines = [`**${timeOf(message.sentAt, timeZone)} · ${escapeInline(who)}**${edited}`];
+  const lines = [`**${timeOf(message.sentAt, timeZone)} · ${who}**${edited}`];
   if (message.quoted) {
-    const author = message.quoted.senderName ? `${escapeInline(message.quoted.senderName)}: ` : '';
+    const quotedNote = message.quoted.senderId ? links.get(message.quoted.senderId) : undefined;
+    const author = message.quoted.senderName ? `${personLabel(message.quoted.senderName, quotedNote)}: ` : '';
     lines.push(`↪ *em resposta a ${author}«${escapeInline(message.quoted.excerpt) || '…'}»*`);
   }
   const body = describeContent(message)
@@ -54,10 +76,10 @@ function escapeLineStart(line: string): string {
   return /^\s*([#>\-*+]|\d+\.|```|---|%%)/.test(line) ? `\\${line.trimStart()}` : line;
 }
 
-function escapeInline(text: string): string {
+export function escapeInline(text: string): string {
   return excerpt(text, 200).replace(/([*_`[\]])/g, '\\$1');
 }
 
-function yamlString(value: string): string {
+export function yamlString(value: string): string {
   return JSON.stringify(value);
 }

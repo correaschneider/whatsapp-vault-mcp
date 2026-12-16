@@ -1,4 +1,5 @@
 import { dayOf } from '../domain/day.js';
+import { summarize } from '../domain/overview.js';
 import { applyChange, type ChatMessage } from '../domain/message.js';
 import type { ChatDirectory, Clock, ContactBook, ConversationArchive, InboundBatch, MessageRepository } from '../domain/ports.js';
 import type { WatchlistService } from './watchlist-service.js';
@@ -86,6 +87,8 @@ export class ArchiveService {
         const sameDay = messages.filter((m) => dayOf(m.sentAt, this.timeZone) === day);
         await this.archive.writeDay(chat, day, await this.withCurrentNames(sameDay));
       }
+      const all = await this.withCurrentNames(await this.messages.listByChat(chatId));
+      await this.archive.writeOverview(chat, summarize(all, this.timeZone));
     }
   }
 

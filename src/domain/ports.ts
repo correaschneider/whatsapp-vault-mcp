@@ -1,5 +1,6 @@
 import type { Chat } from './chat.js';
 import type { ChatMessage, MessageChange } from './message.js';
+import type { ChatOverview } from './overview.js';
 import type { Watchlist } from './watchlist.js';
 
 export interface MessageRepository {
@@ -32,6 +33,8 @@ export interface WatchlistRepository {
 export interface ConversationArchive {
   /** Reescreve a nota do dia com todas as mensagens daquele dia. */
   writeDay(chat: Chat, day: string, messages: ChatMessage[]): Promise<void>;
+  /** Reescreve a nota-resumo da conversa (participantes e dias). */
+  writeOverview(chat: Chat, overview: ChatOverview): Promise<void>;
 }
 
 export interface OutgoingMessage {
