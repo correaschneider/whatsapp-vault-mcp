@@ -114,7 +114,7 @@ demais mensagens de grupo passam em lote pelo `claude -p` (modelo `haiku`), que 
 que têm pedido, pergunta ou decisão para você. Mensagens seguidas da mesma conversa viram
 uma notificação só.
 
-- Clique na notificação (as ações vão direto pelo D-Bus, porque o `notify-send` 0.8 não as manda para o GNOME Shell 50): abre uma sessão nova do Claude Code (`claude://code/new?q=...`)
+- Clique na notificação (feita pelo D-Bus com PyGObject, `python3-gi`: o `notify-send` 0.8 não manda as ações para o GNOME Shell 50): abre uma sessão nova do Claude Code (`claude://code/new?q=...`)
   já com a mensagem e o pedido de ler o contexto pelo MCP.
 - Botão **Abrir WhatsApp**: abre a conversa no WhatsApp Web.
 

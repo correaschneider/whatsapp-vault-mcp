@@ -90,63 +90,60 @@ class Alert:
     updated: float = 0.0
 
 
-def gvariant_str(text: str) -> str:
-    return "'" + text.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n") + "'"
-
-
 class DesktopNotifications:
-    """Notificações pelo D-Bus (org.freedesktop.Notifications) via gdbus.
+    """Notificações pelo D-Bus (org.freedesktop.Notifications) com PyGObject.
 
-    O notify-send 0.8 não manda as ações para o GNOME Shell 50 (acha que o servidor não
-    suporta), então a notificação aparece mas o clique não volta. Aqui o Notify e a escuta
-    de ActionInvoked/NotificationClosed são feitos direto.
+    O notify-send 0.8 não manda as ações para o GNOME Shell 50, e o GNOME devolve o
+    clique (ActionInvoked) só para a conexão que criou a notificação; por isso o Notify
+    e a escuta usam a mesma conexão, que vive enquanto o processo vive.
     """
 
     def __init__(self) -> None:
+        import gi
+
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio, GLib
+
+        self.GLib = GLib
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self.callbacks: dict[int, object] = {}
         self.lock = threading.Lock()
-        threading.Thread(target=self.listen, daemon=True).start()
+        ready = threading.Event()
+
+        def loop() -> None:
+            ctx = GLib.MainContext.new()
+            ctx.push_thread_default()
+            for name in ("ActionInvoked", "NotificationClosed"):
+                self.bus.signal_subscribe(None, "org.freedesktop.Notifications", name, "/org/freedesktop/Notifications",
+                                          None, Gio.DBusSignalFlags.NONE, self.on_signal)
+            ready.set()
+            GLib.MainLoop.new(ctx, False).run()
+
+        threading.Thread(target=loop, daemon=True).start()
+        ready.wait(5)
 
     def notify(self, title: str, body: str, actions: dict[str, str], on_action) -> None:
-        acts = "[" + ", ".join(f"{gvariant_str(k)}, {gvariant_str(v)}" for k, v in actions.items()) + "]"
-        hints = "{'urgency': <byte 2>, 'image-path': <'mail-unread'>}"
+        GLib = self.GLib
+        flat = [x for pair in actions.items() for x in pair]
+        hints = {"urgency": GLib.Variant("y", 2), "image-path": GLib.Variant("s", "mail-unread")}
         try:
-            out = subprocess.run(
-                ["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
-                 "--method", "org.freedesktop.Notifications.Notify", "WhatsApp", "0", "", title, body, acts, hints, "0"],
-                capture_output=True, text=True, timeout=10, check=True,
-            ).stdout
-        except (subprocess.SubprocessError, FileNotFoundError) as err:
+            res = self.bus.call_sync(
+                "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+                GLib.Variant("(susssasa{sv}i)", ("WhatsApp", 0, "", title, body, flat, hints, 0)),
+                GLib.VariantType.new("(u)"), 0, 10_000, None,
+            )
+        except Exception as err:  # noqa: BLE001
             log.error("falha ao notificar: %s", err)
             return
-        match = re.search(r"uint32 (\d+)", out)
-        if match:
-            with self.lock:
-                self.callbacks[int(match.group(1))] = on_action
+        with self.lock:
+            self.callbacks[res.unpack()[0]] = on_action
 
-    def listen(self) -> None:
-        pattern = re.compile(r"\.(ActionInvoked|NotificationClosed) \(uint32 (\d+), (?:'([^']*)'|uint32 (\d+))\)")
-        while True:
-            proc = subprocess.Popen(
-                ["gdbus", "monitor", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications"],
-                stdout=subprocess.PIPE, text=True,
-            )
-            for line in proc.stdout:  # type: ignore[union-attr]
-                m = pattern.search(line)
-                if not m:
-                    continue
-                nid = int(m.group(2))
-                with self.lock:
-                    cb = self.callbacks.get(nid) if m.group(1) == "ActionInvoked" else None
-                    if m.group(1) == "NotificationClosed" or cb:
-                        self.callbacks.pop(nid, None)
-                if cb:
-                    try:
-                        cb(m.group(3))  # type: ignore[operator]
-                    except Exception as err:  # noqa: BLE001
-                        log.error("ação falhou: %s", err)
-            log.warning("gdbus monitor encerrou; reiniciando")
-            time.sleep(5)
+    def on_signal(self, _conn, _sender, _path, _iface, name, params) -> None:
+        nid, arg = params.unpack()
+        with self.lock:
+            cb = self.callbacks.pop(nid, None)
+        if name == "ActionInvoked" and cb:
+            threading.Thread(target=cb, args=(arg,), daemon=True).start()  # type: ignore[arg-type]
 
 
 class Notifier:
