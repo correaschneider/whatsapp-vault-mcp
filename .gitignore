@@ -4,3 +4,4 @@ coverage/
 # Sessão do WhatsApp, mensagens e configuração local: nunca versionar.
 data/
 .env
+notifier/notifier.env

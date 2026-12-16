@@ -38,6 +38,8 @@ export interface ConnectionHandlers {
   onChats(chats: Chat[]): Promise<unknown>;
   /** Nomes de pessoas aprendidos (agenda, perfil). */
   onContacts(entries: Array<{ jid: string; name: string }>): Promise<unknown>;
+  /** Conectou: JIDs do próprio usuário (telefone e LID). */
+  onConnected(selfIds: string[]): void;
 }
 
 export interface ConnectionOptions {
@@ -165,6 +167,7 @@ export class BaileysConnection implements MessagingGateway {
       const name = sock.user?.name ?? sock.user?.notify ?? 'Eu';
       this.state = { status: 'open', phone: phoneFromJid(id), name };
       this.logger.info({ phone: this.state.phone }, 'WhatsApp conectado');
+      this.handlers.onConnected([id, ...(sock.user?.lid ? [jidNormalizedUser(sock.user.lid)] : [])]);
       this.enqueue(() => this.loadGroups(sock));
     }
     if (connection === 'close') {

@@ -37,6 +37,8 @@ export interface ChatMessage {
   /** Texto ou legenda; vazio para mídia sem legenda. */
   readonly text: string;
   readonly quoted?: QuotedReference;
+  /** JIDs mencionados com @ na mensagem. */
+  readonly mentions?: readonly string[];
   readonly fileName?: string;
   readonly editedAt?: number;
   readonly deleted?: boolean;

@@ -4,6 +4,7 @@ import { applyChange, type ChatMessage } from '../domain/message.js';
 import type { ChatDirectory, Clock, ContactBook, ConversationArchive, InboundBatch, MessageRepository } from '../domain/ports.js';
 import type { WatchlistService } from './watchlist-service.js';
 import type { RecentBuffer } from './recent-buffer.js';
+import type { AttentionFeed } from './attention-feed.js';
 import { chatKindOf } from '../domain/chat.js';
 
 /**
@@ -21,6 +22,7 @@ export class ArchiveService {
     private readonly buffer: RecentBuffer,
     private readonly clock: Clock,
     private readonly timeZone: string,
+    private readonly feed?: AttentionFeed,
   ) {}
 
   async handle(batch: InboundBatch): Promise<number> {
@@ -40,6 +42,7 @@ export class ArchiveService {
         continue;
       }
       const existing = await this.messages.find(message.chatId, message.id);
+      if (!existing && !batch.fromHistory) this.feed?.push(message);
       // Edição/apagamento já aplicados valem mais que uma cópia antiga reenviada pelo histórico.
       const merged = existing ? { ...message, text: existing.editedAt || existing.deleted ? existing.text : message.text, editedAt: existing.editedAt, deleted: existing.deleted } : message;
       await this.messages.save(merged);

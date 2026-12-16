@@ -1,5 +1,6 @@
 import path from 'node:path';
 import pino from 'pino';
+import { AttentionFeed } from './application/attention-feed.js';
 import { ArchiveService } from './application/archive-service.js';
 import { ChatCatalog } from './application/chat-catalog.js';
 import { MessagingService } from './application/messaging-service.js';
@@ -29,6 +30,7 @@ async function main(): Promise<void> {
   const contacts = new JsonContactBook(path.join(config.dataDir, 'contacts.json'));
   const watchlist = new WatchlistService(new JsonWatchlistRepository(path.join(config.dataDir, 'watchlist.json')));
   const catalog = new ChatCatalog(directory, watchlist);
+  const feed = new AttentionFeed({ selfIds: [], keywords: config.attentionKeywords });
   const historyMs = config.historyDays * 24 * 60 * 60 * 1000;
   const archive = new ArchiveService(
     messages,
@@ -39,6 +41,7 @@ async function main(): Promise<void> {
     new RecentBuffer(historyMs, 500),
     clock,
     config.timeZone,
+    feed,
   );
   watchlist.onAdded(async (chatId) => {
     const count = await archive.backfill(chatId);
@@ -60,6 +63,7 @@ async function main(): Promise<void> {
         if (archived > 0) logger.info({ archived, fromHistory: batch.fromHistory }, 'mensagens arquivadas');
       },
       onChats: (chats) => catalog.record(chats),
+      onConnected: (selfIds) => feed.setSelfIds(selfIds),
       onContacts: async (entries) => {
         if ((await contacts.remember(entries)).length > 0) scheduleRebuild();
       },
@@ -73,6 +77,8 @@ async function main(): Promise<void> {
       connection,
       catalog,
       watchlist,
+      feed,
+      directory,
       mcpToken: config.mcpToken,
       logger,
       createMcpServer: () =>

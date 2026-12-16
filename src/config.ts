@@ -11,6 +11,8 @@ export interface AppConfig {
   readonly publicUrl: string;
   readonly mcpToken: string;
   readonly historyDays: number;
+  /** Palavras que pedem atenção quando aparecem numa mensagem (ex.: o próprio nome). */
+  readonly attentionKeywords: string[];
   readonly send: { minIntervalMs: number; maxPerHour: number; maxLength: number };
   readonly logLevel: string;
   readonly baileysLogLevel: string;
@@ -43,6 +45,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     publicUrl: env.PUBLIC_URL?.trim() || `http://127.0.0.1:${httpPort}`,
     mcpToken,
     historyDays: number('HISTORY_DAYS', 7),
+    attentionKeywords: (env.ATTENTION_KEYWORDS ?? '').split(',').map((k) => k.trim()).filter(Boolean),
     send: {
       minIntervalMs: number('SEND_MIN_INTERVAL_SECONDS', 15) * 1000,
       maxPerHour: number('SEND_MAX_PER_HOUR', 20),

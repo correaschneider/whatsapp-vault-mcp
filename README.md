@@ -101,3 +101,26 @@ Dados locais (`data/`: sessão do WhatsApp, mensagens, seleção) e `.env` ficam
 ## Licença
 
 MIT
+
+## Notificações de atenção (Linux, opcional)
+
+O serviço mantém um feed das mensagens novas (`GET /api/feed?after=<cursor>`, com o mesmo
+token do MCP) marcando as que pedem atenção pelas regras: menção com @, resposta a uma
+mensagem sua, conversa individual e palavras de `ATTENTION_KEYWORDS`.
+
+`notifier/whatsapp_notifier.py` (Python, só biblioteca padrão) roda no desktop e mostra
+uma notificação **crítica**, que fica na tela até você clicar. Com `TRIAGE=claude`, as
+demais mensagens de grupo passam em lote pelo `claude -p` (modelo `haiku`), que aponta as
+que têm pedido, pergunta ou decisão para você. Mensagens seguidas da mesma conversa viram
+uma notificação só.
+
+- Clique na notificação: abre uma sessão nova do Claude Code (`claude://code/new?q=...`)
+  já com a mensagem e o pedido de ler o contexto pelo MCP.
+- Botão **Abrir WhatsApp**: abre a conversa no WhatsApp Web.
+
+```bash
+cp notifier/notifier.env.example notifier/notifier.env   # ajuste nome e comandos
+cp notifier/whatsapp-notifier.service ~/.config/systemd/user/   # ajuste o caminho
+systemctl --user enable --now whatsapp-notifier
+python3 notifier/whatsapp_notifier.py --test   # notificação de teste
+```

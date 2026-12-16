@@ -47,11 +47,12 @@ export function mapMessage(raw: WAMessage, ctx: MappingContext): MappedMessage |
   if (!type || IGNORED_TYPES.has(type)) return null;
   const { kind, text, fileName } = extract(content, type);
   const quoted = quotedOf(content, type, ctx);
+  const mentions = mentionsOf(content, type, ctx);
   const sender = senderOf(raw, chatId, ctx);
 
   return {
     type: 'message',
-    message: { id, chatId, sender, fromMe: Boolean(raw.key.fromMe), sentAt, kind, text, ...(quoted && { quoted }), ...(fileName && { fileName }) },
+    message: { id, chatId, sender, fromMe: Boolean(raw.key.fromMe), sentAt, kind, text, ...(quoted && { quoted }), ...(mentions.length > 0 && { mentions }), ...(fileName && { fileName }) },
   };
 }
 
@@ -152,6 +153,12 @@ function quotedOf(content: proto.IMessage, type: keyof proto.IMessage, ctx: Mapp
     ...(senderName && { senderName }),
     excerpt: excerpt(`${label}${quotedText?.text ?? ''}`),
   };
+}
+
+function mentionsOf(content: proto.IMessage, type: keyof proto.IMessage, ctx: MappingContext): string[] {
+  const inner = content[type] as { contextInfo?: proto.IContextInfo | null } | null | undefined;
+  const jids = (inner && typeof inner === 'object' ? inner.contextInfo?.mentionedJid : undefined) ?? [];
+  return jids.map((jid) => jidNormalizedUser(isLidUser(jid) ? (ctx.phoneJidOf(jid) ?? jid) : jid));
 }
 
 function toMillis(timestamp: WAMessage['messageTimestamp']): number {

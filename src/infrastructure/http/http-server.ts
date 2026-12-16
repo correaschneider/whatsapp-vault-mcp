@@ -5,6 +5,8 @@ import QRCode from 'qrcode';
 import type { Logger } from 'pino';
 import type { ChatCatalog } from '../../application/chat-catalog.js';
 import type { WatchlistService } from '../../application/watchlist-service.js';
+import type { AttentionFeed } from '../../application/attention-feed.js';
+import type { ChatDirectory } from '../../domain/ports.js';
 import { DomainError } from '../../domain/errors.js';
 import type { BaileysConnection } from '../whatsapp/baileys-connection.js';
 import { renderSetupPage } from './setup-page.js';
@@ -14,6 +16,8 @@ export interface HttpDependencies {
   readonly connection: BaileysConnection;
   readonly catalog: ChatCatalog;
   readonly watchlist: WatchlistService;
+  readonly feed: AttentionFeed;
+  readonly directory: ChatDirectory;
   readonly createMcpServer: () => McpServer;
   readonly mcpToken: string;
   readonly logger: Logger;
@@ -44,6 +48,15 @@ async function handle(req: IncomingMessage, res: ServerResponse, deps: HttpDepen
   if (!LOCAL_HOSTS.has(host)) return send(res, 403, 'text/plain', 'Host não permitido.');
 
   if (url.pathname === '/mcp') return handleMcp(req, res, deps);
+  if (url.pathname === '/api/feed') {
+    if (!validToken(req.headers.authorization, deps.mcpToken)) return send(res, 401, 'text/plain', 'Token inválido.');
+    const after = url.searchParams.get('after');
+    const page = deps.feed.after(after === null ? undefined : Number(after));
+    const entries = await Promise.all(
+      page.entries.map(async (e) => ({ ...e, chat: (await deps.directory.get(e.message.chatId)) ?? { id: e.message.chatId, name: e.message.chatId } })),
+    );
+    return send(res, 200, 'application/json', JSON.stringify({ cursor: page.cursor, entries }));
+  }
 
   if (req.method === 'POST' && !sameOrigin(req)) return send(res, 403, 'text/plain', 'Origem não permitida.');
 
