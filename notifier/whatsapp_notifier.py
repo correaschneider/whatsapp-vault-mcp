@@ -90,6 +90,65 @@ class Alert:
     updated: float = 0.0
 
 
+def gvariant_str(text: str) -> str:
+    return "'" + text.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n") + "'"
+
+
+class DesktopNotifications:
+    """Notificações pelo D-Bus (org.freedesktop.Notifications) via gdbus.
+
+    O notify-send 0.8 não manda as ações para o GNOME Shell 50 (acha que o servidor não
+    suporta), então a notificação aparece mas o clique não volta. Aqui o Notify e a escuta
+    de ActionInvoked/NotificationClosed são feitos direto.
+    """
+
+    def __init__(self) -> None:
+        self.callbacks: dict[int, object] = {}
+        self.lock = threading.Lock()
+        threading.Thread(target=self.listen, daemon=True).start()
+
+    def notify(self, title: str, body: str, actions: dict[str, str], on_action) -> None:
+        acts = "[" + ", ".join(f"{gvariant_str(k)}, {gvariant_str(v)}" for k, v in actions.items()) + "]"
+        hints = "{'urgency': <byte 2>, 'image-path': <'mail-unread'>}"
+        try:
+            out = subprocess.run(
+                ["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
+                 "--method", "org.freedesktop.Notifications.Notify", "WhatsApp", "0", "", title, body, acts, hints, "0"],
+                capture_output=True, text=True, timeout=10, check=True,
+            ).stdout
+        except (subprocess.SubprocessError, FileNotFoundError) as err:
+            log.error("falha ao notificar: %s", err)
+            return
+        match = re.search(r"uint32 (\d+)", out)
+        if match:
+            with self.lock:
+                self.callbacks[int(match.group(1))] = on_action
+
+    def listen(self) -> None:
+        pattern = re.compile(r"\.(ActionInvoked|NotificationClosed) \(uint32 (\d+), (?:'([^']*)'|uint32 (\d+))\)")
+        while True:
+            proc = subprocess.Popen(
+                ["gdbus", "monitor", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications"],
+                stdout=subprocess.PIPE, text=True,
+            )
+            for line in proc.stdout:  # type: ignore[union-attr]
+                m = pattern.search(line)
+                if not m:
+                    continue
+                nid = int(m.group(2))
+                with self.lock:
+                    cb = self.callbacks.get(nid) if m.group(1) == "ActionInvoked" else None
+                    if m.group(1) == "NotificationClosed" or cb:
+                        self.callbacks.pop(nid, None)
+                if cb:
+                    try:
+                        cb(m.group(3))  # type: ignore[operator]
+                    except Exception as err:  # noqa: BLE001
+                        log.error("ação falhou: %s", err)
+            log.warning("gdbus monitor encerrou; reiniciando")
+            time.sleep(5)
+
+
 class Notifier:
     def __init__(self, settings: Settings) -> None:
         self.s = settings
@@ -97,6 +156,7 @@ class Notifier:
         self.pending: dict[str, Alert] = {}
         self.triage_queue: list[dict] = []
         self.last_triage = time.monotonic()
+        self.desktop = DesktopNotifications()
 
     # ---- feed ----
     def fetch(self, after: int | None) -> dict:
@@ -146,7 +206,7 @@ class Notifier:
             for a in ready:
                 del self.pending[a.chat_id]
         for alert in ready:
-            threading.Thread(target=self.show, args=(alert,), daemon=True).start()
+            self.show(alert)
 
     # ---- triagem por IA ----
     def maybe_triage(self) -> None:
@@ -191,20 +251,15 @@ class Notifier:
     # ---- notificação ----
     def show(self, alert: Alert) -> None:
         count = len(alert.messages)
-        title = f"{alert.chat_name}" + (f" · {count} mensagens" if count > 1 else "")
+        title = alert.chat_name + (f" · {count} mensagens" if count > 1 else "")
         body_lines = [f"{m['sender']['name']}: {self.text_of(m)}" if alert.is_group else self.text_of(m) for m in alert.messages[-3:]]
-        body = "\n".join(body_lines) + f"\n<i>{', '.join(alert.reasons)}</i>"
-        cmd = [
-            "notify-send", "--app-name=WhatsApp", "--urgency=critical", "--icon=mail-unread", "--wait",
-            "--action=default=Falar com o Claude", "--action=claude=Falar com o Claude", "--action=whatsapp=Abrir WhatsApp",
-            title, body[:600],
-        ]
+        body = "\n".join(body_lines)[:500] + f"\n<i>{', '.join(alert.reasons)}</i>"
         log.info("notificando %s (%d)", alert.chat_name, count)
-        try:
-            action = subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
-        except FileNotFoundError:
-            log.error("notify-send não encontrado")
-            return
+        self.desktop.notify(title, body, {"default": "Falar com o Claude", "claude": "Falar com o Claude", "whatsapp": "Abrir WhatsApp"},
+                            lambda action: self.on_action(alert, action))
+
+    def on_action(self, alert: Alert, action: str) -> None:
+        log.info("clique em %s: %s", alert.chat_name, action)
         if action in ("default", "claude"):
             self.open_claude(alert)
         elif action == "whatsapp":
@@ -239,6 +294,7 @@ def main() -> None:
     if "--test" in sys.argv:
         n = Notifier(settings)
         n.show(Alert("0@s.whatsapp.net", "Teste do notificador", False, [{"id": "t", "sender": {"name": "Teste"}, "text": "Clique para abrir o Claude.", "kind": "text"}], ["teste"]))
+        time.sleep(300)
         return
     Notifier(settings).run()
 
