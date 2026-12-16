@@ -1,0 +1,86 @@
+import { dayOf } from '../domain/day.js';
+import { applyChange, type ChatMessage } from '../domain/message.js';
+import type { ChatDirectory, Clock, ConversationArchive, InboundBatch, MessageRepository } from '../domain/ports.js';
+import type { WatchlistService } from './watchlist-service.js';
+import type { RecentBuffer } from './recent-buffer.js';
+import { chatKindOf } from '../domain/chat.js';
+
+/**
+ * Caso de uso central: o que chega do WhatsApp vira mensagem guardada e nota do dia no
+ * vault, só para as conversas da lista. As notas são uma projeção das mensagens
+ * guardadas: cada alteração reescreve o dia inteiro, em ordem cronológica.
+ */
+export class ArchiveService {
+  constructor(
+    private readonly messages: MessageRepository,
+    private readonly directory: ChatDirectory,
+    private readonly archive: ConversationArchive,
+    private readonly watchlist: WatchlistService,
+    private readonly buffer: RecentBuffer,
+    private readonly clock: Clock,
+    private readonly timeZone: string,
+  ) {}
+
+  async handle(batch: InboundBatch): Promise<number> {
+    const watchlist = await this.watchlist.current();
+    const now = this.clock.now();
+    const touched = new Map<string, Set<string>>();
+    const touch = (m: ChatMessage) => {
+      let days = touched.get(m.chatId);
+      if (!days) touched.set(m.chatId, (days = new Set()));
+      days.add(dayOf(m.sentAt, this.timeZone));
+    };
+
+    let archived = 0;
+    for (const message of batch.messages) {
+      if (!watchlist.includes(message.chatId)) {
+        this.buffer.add(message, now);
+        continue;
+      }
+      const existing = await this.messages.find(message.chatId, message.id);
+      // Edição/apagamento já aplicados valem mais que uma cópia antiga reenviada pelo histórico.
+      const merged = existing ? { ...message, text: existing.editedAt || existing.deleted ? existing.text : message.text, editedAt: existing.editedAt, deleted: existing.deleted } : message;
+      await this.messages.save(merged);
+      touch(merged);
+      archived++;
+    }
+
+    for (const change of batch.changes) {
+      if (!watchlist.includes(change.chatId)) continue;
+      const existing = await this.messages.find(change.chatId, change.messageId);
+      if (!existing) continue;
+      const updated = applyChange(existing, change);
+      await this.messages.save(updated);
+      touch(updated);
+    }
+
+    await this.rewrite(touched);
+    return archived;
+  }
+
+  /** Conversa recém-incluída na lista: arquiva o que estava no buffer em memória. */
+  async backfill(chatId: string): Promise<number> {
+    const messages = this.buffer.take(chatId, this.clock.now());
+    if (messages.length === 0) return 0;
+    return this.handle({ messages, changes: [], fromHistory: true });
+  }
+
+  private async rewrite(touched: Map<string, Set<string>>): Promise<void> {
+    for (const [chatId, days] of touched) {
+      const chat = (await this.directory.get(chatId)) ?? { id: chatId, kind: chatKindOf(chatId), name: chatId.split('@')[0] ?? chatId };
+      for (const day of days) {
+        const [since, until] = this.dayBounds(day);
+        const messages = await this.messages.listByChat(chatId, { since, until });
+        const sameDay = messages.filter((m) => dayOf(m.sentAt, this.timeZone) === day);
+        await this.archive.writeDay(chat, day, sameDay);
+      }
+    }
+  }
+
+  /** Janela larga (±1 dia) que com certeza contém o dia no fuso configurado; o filtro fino vem depois. */
+  private dayBounds(day: string): [number, number] {
+    const midnightUtc = Date.parse(`${day}T00:00:00Z`);
+    const DAY = 24 * 60 * 60 * 1000;
+    return [midnightUtc - DAY, midnightUtc + 2 * DAY];
+  }
+}
